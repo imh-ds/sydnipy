@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Private Relay / research folders (PB-8)
+outline/
+paper/
+_ARCHIVE/
+wip/
+
+# Relay local guidance (check if owner tracks AGENTS.md/CLAUDE.md)
+.annotate/
