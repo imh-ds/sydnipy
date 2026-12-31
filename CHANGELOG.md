@@ -5,28 +5,43 @@
 Initial Python port of the `sydni` v0.2.0 R package (commit `7af49f4`).
 
 ### Added
-- Core API (`numpy`, `scipy`, `pandas`): `sydni()`, `engine_copula()`,
-  `add_noise()`, `inject_noise()`, and `load_grit()`.
-- Shared core subsystems: analytical Schäfer–Strimmer `cor_shrink()`,
+- **Core package** (`numpy`, `scipy`, `pandas` only): `sydni()`,
+  `engine_copula()`, `engine_factor()`, `add_noise()`, `inject_noise()`,
+  and `load_grit()`.
+- **Shared core subsystems:** analytical Schäfer–Strimmer `cor_shrink()`,
   PD correlation/covariance stabilization, empirical quantile mapping
-  (types 1 and 8), normalized mutual information predictor selection,
-  plain and `cscore`-style hierarchical `measurement_blocks`,
+  (Hyndman–Fan types 1 and 8), normalized mutual information predictor
+  selection, plain and `cscore`-style hierarchical `measurement_blocks`,
   Iman–Conover structural-family bundle calibration (25 deterministic
   draws), target-group retention, and largest-group balancing.
-- Optional Python-native engines:
-  - `engine_graphical()` (`sydnipy[graphical]`): `scikit-learn` graphical
-    lasso with nonparanormal transform and EBIC / fixed-lambda selection.
-  - `engine_factor()` (`sydnipy[factor]`): self-contained NumPy/SciPy
-    `minres` factor analysis and polychoric correlation (Pearson fallback).
-  - `engine_bart()` (`sydnipy[bart]`): `pymc-bart` nonlinear conditional
-    synthesis with residual-donor posterior-predictive mode.
+- **Optional Python-native engines:**
+  - `engine_graphical()` (`sydnipy[graphical]`): `scikit-learn`
+    `graphical_lasso` with nonparanormal transform and EBIC / fixed-lambda
+    selection.
+  - `engine_bart()` (`sydnipy[bart]`): `pymc-bart` + `pymc` nonlinear
+    conditional synthesis with residual-donor posterior-predictive mode.
   - `engine_brm()` (`sydnipy[brm]`): `bambi` + `pymc` conditional Bayesian
     regression with dynamic shrinkage priors and measurement-aware
     block-score donor reconstruction.
+- **Documentation & tests:** `docs/tutorial.md` (with verified outputs),
+  `docs/methodology.md`, `docs/backend_differences.md`,
+  `examples/grit_robustness_check.py`, `scripts/export_grit_from_r.R`,
+  golden R parity fixtures (`tests/fixtures/r_golden.json`), and live
+  smoke tests for all five engines.
+- **Packaging:** `pyproject.toml`, `LICENSE` (GPL-2.0-or-later),
+  `CITATION.cff`, and `.github/workflows/ci.yml`. Pinned
+  `matplotlib>=3.9,<3.11` in `[bart]`, `[brm]`, and `[all]` to avoid an
+  upstream `arviz_plots 0.8.x` import incompatibility with `matplotlib 3.11`.
 
 ### Intentional differences from R `sydni`
-- Uses explicit `numpy.random.Generator` instances instead of mutating
-  global RNG state.
-- Omits unexported legacy helpers (`R/shrink_effect.R`).
-- Uses Python-native backends (`scikit-learn`, NumPy/SciPy, `pymc-bart`,
-  `bambi` + `pymc`) instead of R/Stan toolchains.
+See `docs/backend_differences.md` for the full comparison table. Highlights:
+- Uses explicit `numpy.random.Generator` instances (`seed=None` default)
+  instead of mutating global RNG state.
+- `engine_factor()` is self-contained (NumPy/SciPy `minres` + Olsson
+  polychoric) and requires no optional package.
+- Uses Python-native backends (`scikit-learn`, `pymc-bart`,
+  `bambi` + `pymc`) instead of R/Stan toolchains; in `engine_brm()`,
+  `thin` and `backend` are accepted for signature parity and ignored,
+  and non-variational `algorithm` values run `bambi.Model.fit(...)`.
+- Omits unexported legacy helpers (`R/shrink_effect.R`, `R/quiet_brm.R`)
+  and R's benchmark scripts (`inst/benchmarks/`).

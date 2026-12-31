@@ -61,6 +61,8 @@ dev = [
 
 [project.urls]
 Homepage = "https://github.com/imh-ds/sydnipy"
+Documentation = "https://github.com/imh-ds/sydnipy/tree/main/docs"
+Issues = "https://github.com/imh-ds/sydnipy/issues"
 "Upstream R Package" = "https://github.com/imh-ds/sydni"
 
 [tool.hatch.build.targets.wheel]

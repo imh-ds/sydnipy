@@ -1,11 +1,23 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 title: "sydnipy: Synthetic Data Augmentation with Noise-Informed Shrinkage for Python"
+abstract: "Python port of the sydni R package for synthetic data augmentation with noise-informed shrinkage, supporting robustness and sensitivity analyses across five Python-native synthesis engines."
 type: software
 version: 0.1.0
 license: GPL-2.0-or-later
 repository-code: "https://github.com/imh-ds/sydnipy"
+url: "https://github.com/imh-ds/sydnipy"
 authors:
   - family-names: Im
     given-names: Hohjin
     affiliation: "Independent Researcher"
+references:
+  - type: software
+    title: "SYDNI: Synthetic Data Augmentation with Noise-Informed Shrinkage"
+    version: 0.2.0
+    license: GPL-2.0-or-later
+    repository-code: "https://github.com/imh-ds/sydni"
+    authors:
+      - family-names: Im
+        given-names: Hohjin
+        affiliation: "Independent Researcher"
