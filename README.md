@@ -21,7 +21,13 @@ pip install -e ".[brm]"         # bambi + pymc
 pip install -e ".[all,dev]"     # everything + pytest & ruff
 ```
 
-> **Windows note:** PyMC/PyTensor runs without a C++ compiler (Python fallback), which is fine for small datasets and tests. For faster MCMC/ADVI sampling on larger runs, install a C++ toolchain (`g++` via conda `conda install gxx` or MSYS2/MinGW). The `[bart]` and `[brm]` extras currently pin `matplotlib<3.11` to avoid an upstream `arviz_plots 0.8.x` import incompatibility with `matplotlib 3.11`.
+> **External dependencies (none required):** Core `sydnipy` (`copula`, `factor`, noise, calibration, and `load_grit()`) depends only on `numpy`, `scipy`, and `pandas`. `[graphical]` adds `scikit-learn`. `[bart]` and `[brm]` install via `pip` and run out of the box with PyTensor's Python fallback — **no C++ compiler, MSYS2, or conda is required**.
+>
+> **Optional accelerators (Windows):** For large MCMC/ADVI runs with `[bart]` or `[brm]`, you can optionally enable a faster PyTensor backend via `PYTENSOR_FLAGS`:
+> - `PYTENSOR_FLAGS="mode=NUMBA"` (uses `numba`, already installed by `[bart]`, no external compiler needed).
+> - An existing `g++` (e.g., Rtools45's `g++` on Windows, or MSYS2/MinGW `g++`) via `PYTENSOR_FLAGS="cxx=<path-to-g++>"` (note: cold compilation adds startup overhead, and pip-installed PyTensor may warn about missing linked BLAS; conda `gxx` + BLAS avoids that warning if you already use conda).
+>
+> The `[bart]` and `[brm]` extras currently pin `matplotlib<3.11` to avoid an upstream `arviz_plots 0.8.x` import incompatibility with `matplotlib 3.11`.
 
 ## Quick start
 
