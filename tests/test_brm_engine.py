@@ -233,3 +233,153 @@ def test_brm_engine_live_block_score_donor_smoke():
     assert meta["score_calibration_mode"] == "iman_conover_rank_target"
     assert set(out.data["a1"].unique()).issubset(set(df["a1"].unique()))
     assert np.corrcoef(out.data["a1"], out.data["a2"])[0, 1] > 0.5
+
+
+def test_brm_engine_live_nongaussian_families_and_cscore_blocks():
+    pytest.importorskip("pymc")
+    pytest.importorskip("bambi")
+
+    from sydnipy.engines.brm import engine_brm
+
+    rng = np.random.default_rng(77)
+    n = 60
+    z = rng.standard_normal(n)
+
+    cases = [
+        (
+            "bernoulli",
+            pd.DataFrame(
+                {
+                    "y": pd.Categorical(
+                        np.where(z + rng.normal(0, 0.3, n) > 0, "yes", "no"),
+                        categories=["no", "yes"],
+                    ),
+                    "x": z,
+                }
+            ),
+            lambda s: isinstance(s.dtype, pd.CategoricalDtype)
+            and list(s.cat.categories) == ["no", "yes"]
+            and s.nunique() == 2,
+        ),
+        (
+            "cumulative_int",
+            pd.DataFrame(
+                {"y": np.clip(np.round(3 + z + rng.normal(0, 0.4, n)), 1, 5).astype(int), "x": z}
+            ),
+            lambda s: pd.api.types.is_integer_dtype(s.dtype)
+            and set(s.unique()).issubset({1, 2, 3, 4, 5})
+            and s.nunique() >= 2,
+        ),
+        (
+            "cumulative_cat",
+            pd.DataFrame(
+                {
+                    "y": pd.Categorical(
+                        pd.cut(z + rng.normal(0, 0.4, n), 4, labels=["l1", "l2", "l3", "l4"]),
+                        categories=["l1", "l2", "l3", "l4"],
+                        ordered=True,
+                    ),
+                    "x": z,
+                }
+            ),
+            lambda s: isinstance(s.dtype, pd.CategoricalDtype)
+            and s.cat.ordered is True
+            and list(s.cat.categories) == ["l1", "l2", "l3", "l4"]
+            and s.nunique() >= 2,
+        ),
+        (
+            "categorical",
+            pd.DataFrame(
+                {
+                    "y": pd.Categorical(
+                        rng.choice(["a", "b", "c"], size=n), categories=["a", "b", "c"]
+                    ),
+                    "x": z,
+                }
+            ),
+            lambda s: isinstance(s.dtype, pd.CategoricalDtype)
+            and list(s.cat.categories) == ["a", "b", "c"]
+            and s.nunique() >= 2,
+        ),
+        (
+            "poisson",
+            pd.DataFrame({"y": rng.poisson(np.exp(0.6 + 0.3 * z)), "x": z}),
+            lambda s: pd.api.types.is_integer_dtype(s.dtype) and (s >= 0).all(),
+        ),
+        (
+            "negativebinomial",
+            pd.DataFrame({"y": rng.choice([0, 0, 1, 2, 5, 12, 20, 35], size=n), "x": z}),
+            lambda s: pd.api.types.is_integer_dtype(s.dtype) and (s >= 0).all(),
+        ),
+        (
+            "beta",
+            pd.DataFrame(
+                {
+                    "y": np.clip(1.0 / (1.0 + np.exp(-(0.5 * z + rng.normal(0, 0.4, n)))), 0.02, 0.98),
+                    "x": z,
+                }
+            ),
+            lambda s: pd.api.types.is_float_dtype(s.dtype) and ((s > 0.0) & (s < 1.0)).all(),
+        ),
+    ]
+
+    for name, df, check in cases:
+        out = engine_brm(
+            df,
+            variables=["y"],
+            covariates=["x"],
+            n_aug=25,
+            iter=20,
+            warmup=10,
+            chains=1,
+            cores=1,
+            algorithm="meanfield",
+            seed=11,
+        )
+        assert out.data.shape == (25, 2), name
+        assert check(out.data["y"]), f"Check failed for {name}: {out.data['y'].value_counts().to_dict()}"
+
+    # cscore-style higher-order block-score donor path
+    la = rng.standard_normal(n)
+    lb = 0.5 * la + rng.normal(0, 0.8, n)
+    hdf = pd.DataFrame(
+        {
+            "h1": np.clip(np.round(3 + la + rng.normal(0, 0.3, n)), 1, 5).astype(int),
+            "h2": np.clip(np.round(3 + la + rng.normal(0, 0.3, n)), 1, 5).astype(int),
+            "a1": np.clip(np.round(3 + la + rng.normal(0, 0.3, n)), 1, 5).astype(int),
+            "a2": np.clip(np.round(3 + la + rng.normal(0, 0.3, n)), 1, 5).astype(int),
+            "m1": np.clip(np.round(3 + lb + rng.normal(0, 0.3, n)), 1, 5).astype(int),
+            "m2": np.clip(np.round(3 + lb + rng.normal(0, 0.3, n)), 1, 5).astype(int),
+            "m3": np.clip(np.round(3 + lb + rng.normal(0, 0.3, n)), 1, 5).astype(int),
+            "mom": rng.standard_normal(n),
+            "dad": rng.standard_normal(n),
+        }
+    )
+    comp = {
+        "lower": {
+            "ses": ["mom", "dad"],
+            "hardwork": ["h1", "h2"],
+            "ability": ["a1", "a2"],
+            "material": ["m1", "m2", "m3"],
+        },
+        "higher": {"merit": ["hardwork", "ability"]},
+    }
+    out_h = engine_brm(
+        hdf,
+        variables=["h1", "h2", "a1", "a2", "m1", "m2", "m3"],
+        covariates=["mom", "dad"],
+        measurement_blocks=comp,
+        between_block_shrink=0.3,
+        predictor_method="full",
+        predictor_k=1,
+        n_aug=16,
+        iter=20,
+        warmup=10,
+        chains=1,
+        cores=1,
+        algorithm="meanfield",
+        seed=2,
+    )
+    assert out_h.data.shape == (16, 9)
+    assert list(out_h.models["all"]["structural_families"].keys()) == ["merit", "material"]
+    assert out_h.models["all"]["ignored_composites"] == ["ses"]

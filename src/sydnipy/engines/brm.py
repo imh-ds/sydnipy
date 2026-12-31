@@ -343,7 +343,23 @@ def _fit_and_predict_bambi(
     n_cores = max(1, (os.cpu_count() or 2) - 1) if cores == "auto" else int(cores)
     rseed = derive_seed(seed, 0)
 
-    if algorithm in ("fullrank", "meanfield"):
+    if algorithm in ("fullrank", "meanfield") and family == "cumulative":
+        warnings.warn(
+            "PyMC/Bambi ADVI triggers a CoordinateValidationError for `cumulative` ordinal "
+            "models in this backend version; falling back to MCMC sampling (`model.fit`) "
+            "for this target.",
+            UserWarning,
+            stacklevel=2,
+        )
+        idata = model.fit(
+            draws=n_draws,
+            tune=int(warmup),
+            chains=1,
+            cores=1,
+            progressbar=False,
+            random_seed=rseed,
+        )
+    elif algorithm in ("fullrank", "meanfield"):
         method = "fullrank_advi" if algorithm == "fullrank" else "advi"
         with model.backend.model:
             approx = pm.fit(
@@ -705,9 +721,19 @@ def engine_brm(
         if len(slope_priors) < len(rhs_terms):
             slope_priors = {"common": b_shrink}
 
+        # Bambi's `cumulative` family requires an ordered Categorical response.
+        fit_train = data
+        cum_categories: list[Any] | None = None
+        if fam == "cumulative" and not is_ordered_categorical(data[v]):
+            fit_train = data.copy()
+            cum_categories = sorted(data[v].dropna().unique().tolist())
+            fit_train[v] = pd.Categorical(
+                data[v], categories=cum_categories, ordered=True
+            )
+
         model, mat_new, mat_train = _fit_and_predict_bambi(
             formula=formula,
-            train_data=data,
+            train_data=fit_train,
             pred_data=feeder_data,
             family=fam,
             slope_priors=slope_priors,
@@ -732,7 +758,25 @@ def engine_brm(
         else:
             rows = draw_rng.integers(0, mat_new.shape[0], size=mat_new.shape[1])
             vec = mat_new[rows, np.arange(mat_new.shape[1])]
-            col_s = reconstruct_column(vec, data[v])
+            # Bambi returns 0-based category codes for bernoulli/categorical/cumulative.
+            if fam in ("bernoulli", "categorical", "cumulative"):
+                if is_categorical(data[v]):
+                    cats = data[v].cat.categories
+                    idx = np.clip(np.round(vec).astype(int), 0, len(cats) - 1)
+                    col_s = pd.Series(
+                        pd.Categorical.from_codes(
+                            idx, categories=cats, ordered=is_ordered_categorical(data[v])
+                        ),
+                        name=v,
+                    )
+                elif cum_categories is not None:
+                    idx = np.clip(np.round(vec).astype(int), 0, len(cum_categories) - 1)
+                    mapped = np.asarray(cum_categories)[idx]
+                    col_s = reconstruct_column(mapped, data[v])
+                else:
+                    col_s = reconstruct_column(vec + 1.0, data[v])
+            else:
+                col_s = reconstruct_column(vec, data[v])
 
         synth_cols[v] = col_s.reset_index(drop=True)
         models_out[v] = model

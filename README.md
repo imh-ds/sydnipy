@@ -144,7 +144,7 @@ Key differences (full table in [docs/backend_differences.md](docs/backend_differ
 - **Python-native backends:** `engine="factor"` has zero optional dependencies; `graphical`, `bart`, and `brm` use `scikit-learn`, `pymc-bart`, and `bambi` + `pymc` respectively (with documented hyperparameter mapping differences).
 - **Isolated RNG:** `seed=None` (instead of `seed=NA`); deterministic child `numpy.random.Generator` instances never mutate global RNG state. Draws are reproducible within Python, not bit-for-bit identical to R.
 - **Unexported legacy code omitted:** R's unexported `R/shrink_effect.R` and benchmark scripts (`inst/benchmarks/`) are not ported.
-- **Verification status:** Exact golden parity is verified for core deterministic helpers; live smoke tests passed for all 5 engines on Python `3.11.9`. Non-Gaussian live `brm`/`bart` tests and the full end-to-end distributional parity benchmark against R are still pending.
+- **Verification status:** Exact golden parity is verified for core deterministic helpers; live tests passed for all 5 engines on Python `3.11.9` (including all non-Gaussian `brm` families, `cscore` higher-order `brm`, and mixed binary/ordinal/continuous `bart`). The full end-to-end distributional parity benchmark against R is still pending.
 
 ## Interpretation and reporting guidelines
 

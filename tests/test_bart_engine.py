@@ -81,3 +81,49 @@ def test_bart_engine_live_smoke_and_measurement_blocks():
     )
     assert res.models["a1"]["predictor_roles"]["within_block_predictors"] == ["a2"]
     assert res.models["a1"]["predictor_roles"]["between_block_predictors"] == []
+
+
+def test_bart_engine_live_mixed_binary_and_ordinal_targets():
+    pytest.importorskip("pymc")
+    pytest.importorskip("pymc_bart")
+    import numpy as np
+
+    from sydnipy.engines.bart import engine_bart
+
+    rng = np.random.default_rng(77)
+    n = 60
+    z = rng.standard_normal(n)
+    bdf = pd.DataFrame(
+        {
+            "bin_num": (z + rng.normal(0, 0.3, n) > 0).astype(int),
+            "bin_cat": pd.Categorical(
+                np.where(z + rng.normal(0, 0.3, n) > 0, "yes", "no"),
+                categories=["no", "yes"],
+            ),
+            "ord_num": np.clip(np.round(3 + z + rng.normal(0, 0.4, n)), 1, 5).astype(int),
+            "ord_cat": pd.Categorical(
+                pd.cut(z + rng.normal(0, 0.4, n), 4, labels=["l1", "l2", "l3", "l4"]),
+                categories=["l1", "l2", "l3", "l4"],
+                ordered=True,
+            ),
+            "cont": z,
+        }
+    )
+
+    out = engine_bart(
+        bdf,
+        variables=["bin_num", "bin_cat", "ord_num", "ord_cat", "cont"],
+        n_aug=30,
+        engine_control={"num_trees": 5, "num_burn": 10, "num_draws": 10},
+        seed=3,
+    )
+    assert out.data.shape == (30, 5)
+    assert set(out.data["bin_num"].unique()) == {0, 1}
+    assert isinstance(out.data["bin_cat"].dtype, pd.CategoricalDtype)
+    assert set(out.data["bin_cat"].unique()) == {"no", "yes"}
+    assert out.data["ord_num"].nunique() >= 2
+    assert set(out.data["ord_num"].unique()).issubset({1, 2, 3, 4, 5})
+    assert isinstance(out.data["ord_cat"].dtype, pd.CategoricalDtype)
+    assert out.data["ord_cat"].cat.ordered is True
+    assert out.data["ord_cat"].nunique() >= 2
+    assert pd.api.types.is_float_dtype(out.data["cont"].dtype)

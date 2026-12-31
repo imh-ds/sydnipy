@@ -43,5 +43,14 @@ See `docs/backend_differences.md` for the full comparison table. Highlights:
   `bambi` + `pymc`) instead of R/Stan toolchains; in `engine_brm()`,
   `thin` and `backend` are accepted for signature parity and ignored,
   and non-variational `algorithm` values run `bambi.Model.fit(...)`.
+- `engine_brm()` (`sydnipy[brm]`): coerces integer `cumulative` responses to
+  ordered `Categorical`, maps Bambi's 0-based `bernoulli`/`categorical`/
+  `cumulative` codes back to labels/values, and falls back to 1-chain
+  MCMC `model.fit(...)` with a warning when ADVI is requested for
+  `cumulative` (avoids an upstream PyMC/Bambi `CoordinateValidationError`).
+- `engine_bart()` (`sydnipy[bart]`): maps binary targets (including
+  `Categorical` and `{1, 2}`) to `{0, 1}` for fitting/Bernoulli draws and
+  restores original values/categories; passes `cores=1` explicitly for
+  Windows multiprocessing safety.
 - Omits unexported legacy helpers (`R/shrink_effect.R`, `R/quiet_brm.R`)
   and R's benchmark scripts (`inst/benchmarks/`).

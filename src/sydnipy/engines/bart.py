@@ -74,6 +74,7 @@ def _fit_pymc_bart(
             draws=int(num_draws),
             tune=int(num_burn),
             chains=1,
+            cores=1,
             progressbar=False,
             random_seed=derive_seed(seed, 0),
         )
@@ -247,10 +248,19 @@ def engine_bart(
         x_train = make_numeric_design_matrix(x_frame)
         y_numeric = coerce_structural_input(feeder_data[target])
         binary_target = target_info.kinds[target] == "binary"
+        binary_levels: tuple[float, float] | None = None
+        y_fit = y_numeric
+        if binary_target:
+            # Map any binary encoding ({0, 1}, {1, 2}, Categorical) to {0.0, 1.0}
+            # so posterior probabilities lie naturally in [0, 1].
+            uniq = np.sort(np.unique(coerce_structural_input(data[target])))
+            lo_code, hi_code = float(uniq[0]), float(uniq[-1])
+            binary_levels = (lo_code, hi_code)
+            y_fit = (y_numeric == hi_code).astype(float)
 
         fit_obj, pp = _fit_pymc_bart(
             x_train=x_train,
-            y_numeric=y_numeric,
+            y_numeric=y_fit,
             num_trees=int(ctrl["num_trees"]),
             num_burn=int(ctrl["num_burn"]),
             num_draws=int(ctrl["num_draws"]),
@@ -267,9 +277,11 @@ def engine_bart(
         if binary_target:
             if ctrl["posterior_predictive"]:
                 probs = np.clip(raw, 0.0, 1.0)
-                raw = draw_rng.binomial(1, probs).astype(float)
+                bin_draw = draw_rng.binomial(1, probs)
             else:
-                raw = (raw >= float(ctrl["binary_threshold"])).astype(float)
+                bin_draw = (raw >= float(ctrl["binary_threshold"])).astype(int)
+            assert binary_levels is not None
+            raw = np.where(bin_draw == 1, binary_levels[1], binary_levels[0]).astype(float)
         elif ctrl["posterior_predictive"]:
             fitted_mean = np.nanmean(pp, axis=0)
             residuals = y_numeric - fitted_mean
