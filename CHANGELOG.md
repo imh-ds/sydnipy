@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-31)
 
 Initial Python port of the `sydni` v0.2.0 R package (commit `7af49f4`).
 
