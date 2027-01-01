@@ -8,7 +8,7 @@ from .engines.base import EngineResult
 from .engines.copula import engine_copula
 from .noise import add_noise, inject_noise
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 
 def __getattr__(name: str):

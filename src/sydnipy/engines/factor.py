@@ -10,7 +10,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize, minimize_scalar
-from scipy.stats import multivariate_normal, norm
+from scipy.stats import norm
 
 from .._rng import make_rng
 from ..calibration import (
@@ -39,6 +39,11 @@ from ..stats import (
 from ..validation import validate_engine_control, validate_factor_data
 from .base import EngineResult
 
+# Precomputed 20-point Gauss-Legendre nodes/weights for vectorized bivariate normal CDF.
+_GL_NODES, _GL_WEIGHTS = np.polynomial.legendre.leggauss(20)
+_GL_HALF_X = 0.5 * (_GL_NODES + 1.0)
+_GL_HALF_W = 0.5 * _GL_WEIGHTS
+
 
 def _polychoric_pair(x: np.ndarray, y: np.ndarray) -> float:
     """Two-step Olsson (1979) polychoric correlation between two discrete vectors."""
@@ -65,23 +70,35 @@ def _polychoric_pair(x: np.ndarray, y: np.ndarray) -> float:
     py = np.cumsum(table.sum(axis=0))[:-1] / total
     px = np.clip(px, 1e-6, 1.0 - 1e-6)
     py = np.clip(py, 1e-6, 1.0 - 1e-6)
-    tx = np.concatenate(([-np.inf], norm.ppf(px), [np.inf]))
-    ty = np.concatenate(([-np.inf], norm.ppf(py), [np.inf]))
+    tx_in = norm.ppf(px)
+    ty_in = norm.ppf(py)
+    phi_x = norm.cdf(tx_in)
+    phi_y = norm.cdf(ty_in)
+    base_prod = np.outer(phi_x, phi_y)
+    aa = tx_in[:, None, None]  # (nx-1, 1, 1)
+    bb = ty_in[None, :, None]  # (1, ny-1, 1)
+    a2_plus_b2 = aa * aa + bb * bb
+    two_ab = 2.0 * aa * bb
 
-    def _bvn_cdf(a: float, b: float, rho: float) -> float:
-        if math.isinf(a) and a < 0 or math.isinf(b) and b < 0:
-            return 0.0
-        if math.isinf(a) and a > 0:
-            return 1.0 if (math.isinf(b) and b > 0) else float(norm.cdf(b))
-        if math.isinf(b) and b > 0:
-            return float(norm.cdf(a))
-        return float(multivariate_normal.cdf([a, b], mean=[0.0, 0.0], cov=[[1.0, rho], [rho, 1.0]]))
+    def _bvn_cdf_grid(rho: float) -> np.ndarray:
+        """Vectorized interior BVN CDF grid via Gauss-Legendre quadrature."""
+        grid = np.zeros((nx + 1, ny + 1), dtype=float)
+        grid[nx, :] = np.concatenate(([0.0], phi_y, [1.0]))
+        grid[:, ny] = np.concatenate(([0.0], phi_x, [1.0]))
+        if abs(rho) < 1e-12:
+            grid[1:nx, 1:ny] = base_prod
+            return grid
+        t = rho * _GL_HALF_X  # (q,)
+        denom = 1.0 - t * t
+        sqrt_denom = np.sqrt(denom)
+        exponent = -(a2_plus_b2 - two_ab * t[None, None, :]) / (2.0 * denom[None, None, :])
+        integrand = np.exp(exponent) / sqrt_denom[None, None, :]
+        integral = (rho / (2.0 * math.pi)) * np.tensordot(integrand, _GL_HALF_W, axes=([2], [0]))
+        grid[1:nx, 1:ny] = np.clip(base_prod + integral, 0.0, 1.0)
+        return grid
 
     def neg_loglik(rho: float) -> float:
-        cdf_grid = np.empty((nx + 1, ny + 1), dtype=float)
-        for i in range(nx + 1):
-            for j in range(ny + 1):
-                cdf_grid[i, j] = _bvn_cdf(float(tx[i]), float(ty[j]), rho)
+        cdf_grid = _bvn_cdf_grid(rho)
         probs = (
             cdf_grid[1:, 1:]
             - cdf_grid[:-1, 1:]
@@ -263,12 +280,14 @@ def _factor_measurement_aware(
     global_cor = pd.DataFrame(global_cor_mat, index=global_cor_raw.index, columns=global_cor_raw.columns)
 
     group_n = compute_group_output_sizes(group_plan.data, n_aug)
+    feed_groups = {str(k): grp for k, grp in feed_data.groupby("group_id", sort=False)}
+    obs_groups = {str(k): grp for k, grp in group_plan.data.groupby("group_id", sort=False)}
     eps = float(np.sqrt(np.finfo(float).eps))
     models: dict[str, Any] = {}
     chunks: list[pd.DataFrame] = []
 
     for i, g in enumerate(group_plan.groups):
-        data_g = feed_data[feed_data["group_id"].astype(str) == g]
+        data_g = feed_groups[g]
         n_sample = group_n[g]
 
         try:
@@ -290,11 +309,11 @@ def _factor_measurement_aware(
             bm = block_models[bname]
             b_score = latent_blocks[:, b_i]
             if bm["fallback"]:
+                j_rng = make_rng(seed, offset=1000 + i + b_i)
                 for v in bvars:
                     if data_g[v].dropna().empty:
                         cols_out[v] = pd.Series([np.nan] * n_sample, name=v)
                         continue
-                    j_rng = make_rng(seed, offset=1000 + i + b_i)
                     jittered = b_score + j_rng.normal(0.0, 0.05, size=n_sample)
                     sd = float(np.std(jittered, ddof=1)) if n_sample >= 2 else 0.0
                     z = (jittered - float(np.mean(jittered))) / sd if sd > eps else np.zeros(n_sample)
@@ -330,9 +349,7 @@ def _factor_measurement_aware(
 
         synth_df = pd.DataFrame({v: cols_out[v] for v in variables})
         if covariates is not None:
-            cov_row = group_plan.data.loc[
-                group_plan.data["group_id"].astype(str) == g, covariates
-            ].iloc[[0]]
+            cov_row = obs_groups[g].loc[:, covariates].iloc[[0]]
             cov_block = cov_row.iloc[np.zeros(n_sample, dtype=int)].reset_index(drop=True)
             synth_df = pd.concat([synth_df, cov_block], axis=1)
 
@@ -501,6 +518,8 @@ def engine_factor(
         )
 
     group_n = compute_group_output_sizes(group_plan.data, n_aug)
+    feed_groups = {str(k): grp for k, grp in feed_data.groupby("group_id", sort=False)}
+    obs_groups = {str(k): grp for k, grp in group_plan.data.groupby("group_id", sort=False)}
     aug_ratio = eff_n_aug / float(len(data))
     loading_mult = 1.0 / ((1.0 + aug_ratio) ** (float(k) * float(ctrl["loading_shrink"])))
     uniq_floor = min(0.95, float(ctrl["uniqueness_floor"]) * (1.0 + math.log1p(aug_ratio)))
@@ -510,7 +529,7 @@ def engine_factor(
     chunks: list[pd.DataFrame] = []
 
     for i, g in enumerate(group_plan.groups):
-        data_g = feed_data[feed_data["group_id"].astype(str) == g]
+        data_g = feed_groups[g]
         n_sample = group_n[g]
 
         struct_cols = {v: coerce_structural_input(data_g[v]) for v in var_list}
@@ -577,8 +596,9 @@ def engine_factor(
                 UserWarning,
                 stacklevel=2,
             )
+            fb_rng = make_rng(seed, offset=1000 + i)
             for v in active_vars:
-                u = make_rng(seed, offset=1000 + i).uniform(0.0, 1.0, size=n_sample)
+                u = fb_rng.uniform(0.0, 1.0, size=n_sample)
                 mapped = empirical_quantile_map(u, data_g[v])
                 if round_int:
                     mapped = reconstruct_column(mapped, data[v])
@@ -594,9 +614,7 @@ def engine_factor(
 
         synth_df = pd.DataFrame({v: cols_out[v] for v in var_list})
         if cov_list is not None:
-            cov_row = group_plan.data.loc[
-                group_plan.data["group_id"].astype(str) == g, cov_list
-            ].iloc[[0]]
+            cov_row = obs_groups[g].loc[:, cov_list].iloc[[0]]
             cov_block = cov_row.iloc[np.zeros(n_sample, dtype=int)].reset_index(drop=True)
             synth_df = pd.concat([synth_df, cov_block], axis=1)
 

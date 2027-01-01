@@ -79,7 +79,13 @@ def inject_noise(
     if c == "auto":
         c_val = compute_c_for_p(s, p) if method == "discrete" else compute_c_for_f(f)
     else:
+        if isinstance(c, bool) or not isinstance(c, (int, float, np.number)) or not math.isfinite(float(c)):
+            raise ValueError("`c` must be 'auto' or a single finite numeric value.")
         c_val = float(c)
+        if method == "discrete" and not (0.0 < c_val < 1.0):
+            raise ValueError("`c` must be strictly between 0 and 1 when `method='discrete'`.")
+        if method in ("gaussian", "truncnormal") and c_val <= 0.0:
+            raise ValueError(f"`c` must be greater than 0 when `method={method!r}`.")
 
     is_cat = is_categorical(s)
     is_ord = is_ordered_categorical(s)

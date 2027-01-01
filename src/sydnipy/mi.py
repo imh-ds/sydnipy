@@ -104,7 +104,7 @@ def select_predictors(
 ) -> list[str]:
     """Select up to ``predictor_k`` predictor variables for ``target``."""
     others = [v for v in variables if v != target]
-    if not others or predictor_k <= 0 and predictor_method != "full":
+    if not others or (predictor_k <= 0 and predictor_method != "full"):
         return []
 
     if predictor_method == "full":

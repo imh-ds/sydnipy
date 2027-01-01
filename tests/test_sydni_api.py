@@ -144,6 +144,16 @@ def test_retention_requires_declared_covariates():
     df = pd.DataFrame({"x": np.arange(1, 11), "gender": ["woman", "man"] * 5})
     with pytest.raises(ValueError, match="supplied in `covariates`"):
         sydni(df, variables=["x"], engine="copula", n_aug=4, retain_by="gender", retain_value="man")
+    with pytest.raises(ValueError, match="single target-group value"):
+        sydni(
+            df,
+            variables=["x"],
+            covariates=["gender"],
+            engine="copula",
+            n_aug=4,
+            retain_by="gender",
+            retain_value=["man", "woman"],
+        )
 
 
 def test_sydni_singleton_copula_without_blocks():

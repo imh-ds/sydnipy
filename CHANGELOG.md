@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.1 (2026-12-31)
+
+Post-`v0.1.0` audit: bug fixes, input validation, performance speedups, and optional `graphical` λ-path controls.
+
+### Fixed
+- `engines/factor.py`: moved fallback RNG construction outside item loops so fallback synthesis draws independent uniform vectors per item instead of collapsing to +1.0 rank correlation.
+- `stats.py`: `reconstruct_column()` preserves `NaN` values (`Categorical` code `-1`; pandas nullable `Int64` for integer/integer-like templates).
+- `mi.py`: fixed operator precedence in `if not others or (predictor_k <= 0 and predictor_method != "full"):`.
+- `noise.py`: validate finite non-bool numeric `c` (`0 < c < 1` for `"discrete"`, `c > 0` for `"gaussian"` and `"truncnormal"`).
+- `api.py`: reject non-scalar `retain_value` inputs.
+- `engines/brm.py`: emit a `UserWarning` when `algorithm` is `"pathfinder"`, `"laplace"`, or `"fixed_param"` and falls back to MCMC `model.fit(...)`; pass `inplace=False` for Gaussian `model.predict(..., kind="response_params")`.
+- `calibration.py`: removed unused `make_numeric_design_matrix` import and duplicate `pd.get_dummies(cov_frame)` call.
+
+### Changed / Improved
+- `engines/factor.py`: replaced the nested scalar `scipy.stats.multivariate_normal.cdf` loop in `_polychoric_pair()` with vectorized 20-point Gauss–Legendre Drezner–Wesolowsky quadrature (~20× faster `factor flat` from `3.72s` to `0.184s` and ~6.8× faster `factor ma` from `1.14s` to `0.168s` on `grit`, `n = 442`, `n_aug = 200`, single-core).
+- `calibration.py`: score candidate Iman–Conover permutations directly on precomputed `raw_scores` and permute the DataFrame once for the winning draw (`copula ma` from `0.23s` to `0.141s` on `grit`).
+- `engines/copula.py`, `engines/factor.py`, `engines/graphical.py`: replaced repeated `group_id.astype(str) == g` scans with single `groupby("group_id", sort=False)` lookups.
+- `engines/graphical.py`: exposed optional `n_lambda=10` and `lambda_min_ratio=0.01` in `engine_control` (defaults unchanged).
+
 ## 0.1.0 (2026-12-31)
 
 Initial Python port of the `sydni` v0.2.0 R package (commit `7af49f4`).

@@ -3,7 +3,7 @@ message: "If you use this software, please cite it as below."
 title: "sydnipy: Synthetic Data Augmentation with Noise-Informed Shrinkage for Python"
 abstract: "Python port of the sydni R package for synthetic data augmentation with noise-informed shrinkage, supporting robustness and sensitivity analyses across five Python-native synthesis engines."
 type: software
-version: 0.1.0
+version: 0.1.1
 license: GPL-2.0-or-later
 repository-code: "https://github.com/imh-ds/sydnipy"
 url: "https://github.com/imh-ds/sydnipy"

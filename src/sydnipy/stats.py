@@ -258,7 +258,10 @@ def reconstruct_column(values: pd.Series | np.ndarray, template: pd.Series) -> p
                 name=template.name,
             )
         num_vals = np.asarray(arr, dtype=float)
-        level_idx = np.clip(np.round(num_vals).astype(int), 1, n_levels) - 1
+        na_mask = ~np.isfinite(num_vals)
+        safe_vals = np.where(na_mask, 1.0, num_vals)
+        level_idx = np.clip(np.round(safe_vals).astype(int), 1, n_levels) - 1
+        level_idx[na_mask] = -1
         return pd.Series(
             pd.Categorical.from_codes(level_idx, categories=cats, ordered=is_ordered_categorical(template)),
             name=template.name,
@@ -277,7 +280,10 @@ def reconstruct_column(values: pd.Series | np.ndarray, template: pd.Series) -> p
         or (obs_num.size > 0 and np.all(np.abs(obs_num - np.round(obs_num)) < tol))
     )
     if is_int_like:
-        return pd.Series(np.round(num_vals).astype(np.int64), name=template.name)
+        rounded = np.round(num_vals)
+        if np.isnan(rounded).any():
+            return pd.Series(rounded, name=template.name).astype("Int64")
+        return pd.Series(rounded.astype(np.int64), name=template.name)
 
     return pd.Series(num_vals.astype(float), name=template.name)
 

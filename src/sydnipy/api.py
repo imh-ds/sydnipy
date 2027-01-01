@@ -186,6 +186,8 @@ def sydni(
         if retain_by is not None:
             if not isinstance(retain_by, str) or cov_list is None or retain_by not in cov_list:
                 raise ValueError("`retain_by` must name one column supplied in `covariates`.")
+            if isinstance(retain_value, (list, tuple, set, dict, np.ndarray, pd.Series)):
+                raise ValueError("`retain_value` must be a single target-group value.")
             retention_mode = "target_group"
 
     if n_aug is not None and prop_aug is not None:

@@ -370,6 +370,13 @@ def _fit_and_predict_bambi(
             )
             idata = approx.sample(draws=n_draws, random_seed=rseed)
     else:
+        if algorithm in ("pathfinder", "laplace", "fixed_param"):
+            warnings.warn(
+                f"`algorithm={algorithm!r}` is not implemented separately in the PyMC/Bambi "
+                "backend; running MCMC sampling (`model.fit`) instead.",
+                UserWarning,
+                stacklevel=2,
+            )
         idata = model.fit(
             draws=n_draws,
             tune=int(warmup),
@@ -381,8 +388,8 @@ def _fit_and_predict_bambi(
 
     target = formula.split("~", 1)[0].strip()
     if family == "gaussian":
-        model.predict(idata, data=pred_data, kind="response_params", inplace=True)
-        epred_new = np.asarray(idata.posterior["mu"].values, dtype=float)
+        idata_new = model.predict(idata, data=pred_data, kind="response_params", inplace=False)
+        epred_new = np.asarray(idata_new.posterior["mu"].values, dtype=float)
         epred_new = epred_new.reshape(-1, epred_new.shape[-1])
         idata_tr = model.predict(idata, data=train_data, kind="response_params", inplace=False)
         epred_train = np.asarray(idata_tr.posterior["mu"].values, dtype=float)

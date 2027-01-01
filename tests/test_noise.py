@@ -72,3 +72,15 @@ def test_normalized_mi_scores_returns_zero_for_constant_columns():
     df = pd.DataFrame({"a": [1] * 10, "b": [1] * 10})
     scores = normalized_mi_scores("a", df, ["a", "b"])
     assert scores == {"b": 0.0}
+
+
+def test_inject_noise_validates_numeric_c():
+    x = np.array([1, 2, 3, 4, 5])
+    with pytest.raises(ValueError, match="strictly between 0 and 1"):
+        inject_noise(x, method="discrete", c=1.0, seed=1)
+    with pytest.raises(ValueError, match="strictly between 0 and 1"):
+        inject_noise(x, method="discrete", c=0.0, seed=1)
+    with pytest.raises(ValueError, match="greater than 0"):
+        inject_noise(x.astype(float), method="gaussian", c=0.0, seed=1)
+    with pytest.raises(ValueError, match="greater than 0"):
+        inject_noise(x.astype(float), method="truncnormal", c=-0.2, seed=1)

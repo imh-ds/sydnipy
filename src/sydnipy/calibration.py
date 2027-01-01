@@ -14,7 +14,6 @@ from ._rng import make_rng
 from .measurement import MeasurementPlan, make_measurement_structural_score_frame
 from .stats import (
     coerce_structural_input,
-    make_numeric_design_matrix,
     pairwise_cor,
     stabilize_correlation_matrix,
 )
@@ -233,7 +232,7 @@ def estimate_score_covariate_correlations(
     cov_frame = data.loc[:, list(covariates)].copy()
     try:
         encoded = pd.get_dummies(cov_frame, drop_first=False, dtype=float)
-        cov_mat = make_numeric_design_matrix(cov_frame)
+        cov_mat = encoded.to_numpy(dtype=float)
         cov_names = list(encoded.columns)
     except Exception:
         return pd.DataFrame(index=score_cols, columns=[], dtype=float)
@@ -285,33 +284,57 @@ def calibrate_measurement_structural_bundles(
     elif len(raw_scores) < 3:
         fallback_reason = "fewer_than_three_synthetic_rows"
     else:
+        # Permuting each family's rows together leaves every item mean/SD and every
+        # family's multiset of scores unchanged, so we can score candidate permutations
+        # directly on `raw_scores` and permute the DataFrame once for the winner.
+        raw_arr = raw_scores[fams].to_numpy(dtype=float)
+        src_clean = np.where(np.isfinite(raw_arr), raw_arr, 0.0)
+        src_orders = [np.argsort(src_clean[:, j], kind="mergesort") for j in range(len(fams))]
+        best_cand_scores: np.ndarray | None = None
+        best_target_scores: pd.DataFrame | None = None
+
         for draw in range(1, draws + 1):
             draw_seed = (
                 None if seed is None or not math.isfinite(float(seed)) else float(seed) + draw - 1
             )
             cand_score_target = _iman_conover_once(raw_scores, tgt, seed=draw_seed)
-            cand_data, perms = _apply_bundle_permutation(
-                data=data,
-                source_scores=raw_scores,
-                target_scores=cand_score_target,
-                measurement_plan=measurement_plan,
+            tgt_arr = cand_score_target[fams].to_numpy(dtype=float)
+            tgt_clean = np.where(np.isfinite(tgt_arr), tgt_arr, 0.0)
+
+            cand_arr = np.empty_like(raw_arr)
+            cand_perms: dict[str, np.ndarray] = {}
+            for j, fam_name in enumerate(fams):
+                tgt_order = np.argsort(tgt_clean[:, j], kind="mergesort")
+                perm = np.empty(len(raw_arr), dtype=int)
+                perm[tgt_order] = src_orders[j]
+                cand_arr[:, j] = raw_arr[perm, j]
+                cand_perms[fam_name] = perm
+
+            cand_cor = estimate_score_correlation(
+                pd.DataFrame(cand_arr, index=raw_scores.index, columns=fams)
             )
-            cand_scores = make_measurement_structural_score_frame(cand_data, measurement_plan)
-            cand_cor = estimate_score_correlation(cand_scores)
             c_mean, c_max = _summarize_correlation_error(cand_cor, tgt)
             if c_max < best_max or (
                 math.isclose(c_max, best_max, abs_tol=1e-12) and c_mean < best_mean
             ):
-                best_data = cand_data
-                best_scores = cand_scores
+                best_cand_scores = cand_arr
+                best_target_scores = cand_score_target
                 best_cor = cand_cor
                 best_mean = c_mean
                 best_max = c_max
                 best_draw = draw
-                best_perms = perms
+                best_perms = cand_perms
 
         if best_draw == 0:
             fallback_reason = "raw_candidate_selected"
+        elif best_target_scores is not None and best_cand_scores is not None:
+            best_data, best_perms = _apply_bundle_permutation(
+                data=data,
+                source_scores=raw_scores,
+                target_scores=best_target_scores,
+                measurement_plan=measurement_plan,
+            )
+            best_scores = pd.DataFrame(best_cand_scores, index=raw_scores.index, columns=fams)
 
     within_by_fam, within_max = estimate_within_family_correlation_change(
         before=data, after=best_data, measurement_plan=measurement_plan

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sydnipy"
-version = "0.1.0"
+version = "0.1.1"
 description = "SYDNI: Synthetic Data Augmentation with Noise-Informed Shrinkage (Python port of the sydni R package)"
 readme = "README.md"
 license = { text = "GPL-2.0-or-later" }

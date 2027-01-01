@@ -189,9 +189,11 @@ def engine_copula(
 
     models: dict[str, Any] = {}
     synth_chunks: list[pd.DataFrame] = []
+    feed_groups = {str(k): grp for k, grp in feed_data.groupby("group_id", sort=False)}
+    work_groups = {str(k): grp for k, grp in work.groupby("group_id", sort=False)}
 
     for i, g in enumerate(groups):
-        data_g = feed_data[feed_data["group_id"].astype(str) == g]
+        data_g = feed_groups[g]
         n_sample = group_n[g]
 
         try:
@@ -238,7 +240,7 @@ def engine_copula(
 
         synth_df = pd.DataFrame(cols_out)
         if cov_list is not None:
-            cov_row = work.loc[work["group_id"].astype(str) == g, cov_list].iloc[[0]]
+            cov_row = work_groups[g].loc[:, cov_list].iloc[[0]]
             cov_block = cov_row.iloc[np.zeros(n_sample, dtype=int)].reset_index(drop=True)
             synth_df = pd.concat([synth_df.reset_index(drop=True), cov_block], axis=1)
 

@@ -88,3 +88,68 @@ def test_measurement_aware_factor_preserves_reliability_and_hierarchy():
     )
     assert list(res_h.models["all"]["measurement_blocks"].keys()) == ["alpha", "beta_all"]
     assert res_h.models["all"]["ignored_composites"] == ["ses"]
+
+
+def test_polychoric_quadrature_matches_reference_and_fallback_rng_is_independent():
+    from scipy.optimize import minimize_scalar
+    from scipy.stats import multivariate_normal, norm
+
+    from sydnipy.engines.factor import _polychoric_pair
+
+    rng = np.random.default_rng(123)
+    n = 300
+    for target_rho in (-0.65, 0.0, 0.7):
+        z = rng.multivariate_normal([0.0, 0.0], [[1.0, target_rho], [target_rho, 1.0]], size=n)
+        x = np.digitize(z[:, 0], [-1.0, -0.2, 0.5, 1.2]) + 1
+        y = np.digitize(z[:, 1], [-0.9, -0.1, 0.6, 1.1]) + 1
+        fast = _polychoric_pair(x.astype(float), y.astype(float))
+
+        # Reference via exact scipy.stats.multivariate_normal.cdf
+        ux, xi = np.unique(x, return_inverse=True)
+        uy, yi = np.unique(y, return_inverse=True)
+        nx, ny = ux.size, uy.size
+        tab = np.zeros((nx, ny), dtype=float)
+        np.add.at(tab, (xi, yi), 1.0)
+        tot = float(tab.sum())
+        tx = np.concatenate(([-np.inf], norm.ppf(np.clip(np.cumsum(tab.sum(axis=1))[:-1] / tot, 1e-6, 1 - 1e-6)), [np.inf]))
+        ty = np.concatenate(([-np.inf], norm.ppf(np.clip(np.cumsum(tab.sum(axis=0))[:-1] / tot, 1e-6, 1 - 1e-6)), [np.inf]))
+
+        def nll(rho: float, _nx: int = nx, _ny: int = ny, _tx: np.ndarray = tx, _ty: np.ndarray = ty, _tab: np.ndarray = tab) -> float:
+            g = np.zeros((_nx + 1, _ny + 1), dtype=float)
+            for ii in range(1, _nx + 1):
+                for jj in range(1, _ny + 1):
+                    a, b = float(_tx[ii]), float(_ty[jj])
+                    if np.isinf(a) and np.isinf(b):
+                        g[ii, jj] = 1.0
+                    elif np.isinf(a):
+                        g[ii, jj] = float(norm.cdf(b))
+                    elif np.isinf(b):
+                        g[ii, jj] = float(norm.cdf(a))
+                    else:
+                        g[ii, jj] = float(multivariate_normal.cdf([a, b], [0.0, 0.0], [[1.0, rho], [rho, 1.0]]))
+            p = np.clip(g[1:, 1:] - g[:-1, 1:] - g[1:, :-1] + g[:-1, :-1], 1e-12, 1.0)
+            return float(-np.sum(_tab * np.log(p)))
+
+        ref = float(minimize_scalar(nll, bounds=(-0.995, 0.995), method="bounded").x)
+        assert abs(fast - ref) < 1e-4
+
+    # Fallback path must not reuse the identical uniform vector across items
+    fb_df = pd.DataFrame(
+        {
+            "a": np.tile(np.arange(1, 6), 10),
+            "b": np.tile(np.arange(1, 6), 10),
+            "c": np.tile(np.arange(1, 6), 10),
+        }
+    )
+    # Trigger fallback by passing n_factors impossible to beat? Instead use single active item + constant?
+    # Better: monkeypatch _fit_minres_fa to raise so fallback runs on all 3 active items.
+    from unittest.mock import patch
+
+    with patch("sydnipy.engines.factor._fit_minres_fa", side_effect=RuntimeError("boom")):
+        import pytest
+
+        with pytest.warns(UserWarning, match="fell back to empirical"):
+            out = engine_factor(fb_df, variables=["a", "b", "c"], n_aug=50, seed=7)
+    assert out.models["all"]["fallback"] is True
+    assert not out.data["a"].equals(out.data["b"])
+    assert not out.data["b"].equals(out.data["c"])

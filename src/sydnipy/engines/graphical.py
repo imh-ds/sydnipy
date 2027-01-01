@@ -90,6 +90,8 @@ def _fit_glasso_path(
     ebic_gamma_eff: float,
     lambda_fixed: float | None,
     pd_tol: float,
+    n_lambda: int = 10,
+    lambda_min_ratio: float = 0.01,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
     """Fit sparse precision matrix via ``sklearn.covariance.graphical_lasso``."""
     skcov = require_optional("sklearn.covariance", "graphical", "graphical")
@@ -111,8 +113,8 @@ def _fit_glasso_path(
     off_diag = np.abs(emp_cov[~np.eye(p, dtype=bool)])
     lam_max = float(np.max(off_diag)) if off_diag.size > 0 else 0.5
     lam_max = max(lam_max, 0.05)
-    lam_min = max(0.01 * lam_max, 1e-4)
-    lambdas = np.geomspace(lam_max, lam_min, num=10)
+    lam_min = max(float(lambda_min_ratio) * lam_max, 1e-4)
+    lambdas = np.geomspace(lam_max, lam_min, num=max(2, int(n_lambda)))
 
     best_ebic = math.inf
     best_prec: np.ndarray | None = None
@@ -199,6 +201,8 @@ def engine_graphical(
         "selection": "ebic",
         "ebic_gamma": 0.5,
         "lambda_fixed": None,
+        "n_lambda": 10,
+        "lambda_min_ratio": 0.01,
         "pd_tol": 1e-8,
         **validate_engine_control(engine_control),
     }
@@ -244,11 +248,13 @@ def engine_graphical(
     cor_global_ref = stabilize_correlation_matrix(pairwise_cor(global_latent), tol=pd_tol)
 
     eps = float(np.sqrt(np.finfo(float).eps))
+    feed_groups = {str(k): grp for k, grp in feed_data.groupby("group_id", sort=False)}
+    obs_groups = {str(k): grp for k, grp in group_plan.data.groupby("group_id", sort=False)}
     models: dict[str, Any] = {}
     chunks: list[pd.DataFrame] = []
 
     for i, g in enumerate(group_plan.groups):
-        data_g = feed_data[feed_data["group_id"].astype(str) == g]
+        data_g = feed_groups[g]
         n_sample = group_n[g]
 
         struct_mat = make_structural_matrix(data_g, var_list)
@@ -275,6 +281,8 @@ def engine_graphical(
                     ebic_gamma_eff=gamma_eff,
                     lambda_fixed=ctrl["lambda_fixed"],
                     pd_tol=pd_tol,
+                    n_lambda=int(ctrl["n_lambda"]),
+                    lambda_min_ratio=float(ctrl["lambda_min_ratio"]),
                 )
                 precision_df = pd.DataFrame(prec_active, index=active_vars, columns=active_vars)
             except Exception as exc:
@@ -314,9 +322,7 @@ def engine_graphical(
 
         synth_df = pd.DataFrame(cols_out)
         if cov_list is not None:
-            cov_row = group_plan.data.loc[
-                group_plan.data["group_id"].astype(str) == g, cov_list
-            ].iloc[[0]]
+            cov_row = obs_groups[g].loc[:, cov_list].iloc[[0]]
             cov_block = cov_row.iloc[np.zeros(n_sample, dtype=int)].reset_index(drop=True)
             synth_df = pd.concat([synth_df, cov_block], axis=1)
 

@@ -194,3 +194,17 @@ def test_copula_validation_and_nearly_singular_sigma():
     draws = simulate_gaussian_copula(10, sigma, rng=np.random.default_rng(1))
     assert draws.shape == (10, 3)
     assert (draws >= 0.0).all() and (draws <= 1.0).all()
+
+
+def test_reconstruct_column_preserves_nan():
+    from sydnipy.stats import reconstruct_column
+
+    int_tmpl = pd.Series([1, 2, 3, 4, 5])
+    out_int = reconstruct_column(np.array([1.2, np.nan, 4.8]), int_tmpl)
+    assert str(out_int.dtype) == "Int64"
+    assert out_int.iloc[0] == 1 and pd.isna(out_int.iloc[1]) and out_int.iloc[2] == 5
+
+    cat_tmpl = pd.Series(pd.Categorical(["low", "mid", "high"], categories=["low", "mid", "high"], ordered=True))
+    out_cat = reconstruct_column(np.array([1.0, np.nan, 3.0]), cat_tmpl)
+    assert isinstance(out_cat.dtype, pd.CategoricalDtype)
+    assert out_cat.iloc[0] == "low" and pd.isna(out_cat.iloc[1]) and out_cat.iloc[2] == "high"
