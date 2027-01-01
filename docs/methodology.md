@@ -72,4 +72,4 @@ When reporting `sydnipy` results:
 - `engine="brm"` depends on model families and predictor structure; variational inference (`"fullrank"` / `"meanfield"`) can be unstable on very small or sparse designs (mirroring the ADVI limits documented in upstream `sydni`).
 - `engine="factor"` is sensitive to sparse subgroups when fitting factor models on small ordinal item sets and caps polychoric estimation to variables with `<= 12` unique values (falling back to Pearson above that).
 - `engine="graphical"` targets sparse direct conditional dependence and is not a drop-in replacement for dense copula synthesis; `scikit-learn`'s `graphical_lasso` can emit `ConvergenceWarning`s on small or nearly collinear fixtures.
-- Full cross-language distributional parity benchmarks against R `sydni` are still pending; see [backend_differences.md](backend_differences.md).
+- See [backend_differences.md](backend_differences.md) for backend details and [parity_benchmark.md](parity_benchmark.md) for the end-to-end R-vs-Python parity benchmark on `grit` (including runtime notes for `pymc-bart` without `g++`).
